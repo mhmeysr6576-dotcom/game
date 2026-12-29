@@ -4,31 +4,69 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#070b18">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Neon Nova</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="app">
     <canvas id="game" aria-label="Neon Nova oyun alanı"></canvas>
-    <section id="hud" class="hud hidden" aria-live="polite">
-      <div><span>Skor</span><strong id="score">0</strong></div>
-      <div><span>Can</span><strong id="health">3</strong></div>
-    </section>
+    <header id="hud" class="hud hidden">
+      <div class="hud-row">
+        <div class="stat"><span>Skor</span><strong id="score">0</strong></div>
+        <div class="wave-stat"><span id="waveLabel">Dalga 1</span><strong id="comboLabel">x1</strong></div>
+        <div class="stat align-right"><span>Rekor</span><strong id="bestLabel">0</strong></div>
+      </div>
+      <div class="health-track" aria-label="Can çubuğu"><div id="healthFill"></div></div>
+      <div class="hud-actions">
+        <button id="soundButton" class="icon-button" type="button">Ses: Açık</button>
+        <button id="pauseButton" class="icon-button" type="button">Duraklat</button>
+      </div>
+    </header>
     <section id="startScreen" class="overlay">
-      <div class="panel">
-        <p class="eyebrow">Arkade mobil oyun</p>
+      <div class="panel hero-panel">
+        <p class="eyebrow">Mobil arkade</p>
         <h1>NEON<span>NOVA</span></h1>
-        <p>Parlayan gemini hareket ettir, düşmanları otomatik vur ve skor rekorunu kır.</p>
-        <button id="startButton" class="primary">Oyna</button>
+        <p class="lead">Her dalga daha hızlı. Her upgrade daha güçlü. Rekoru kırmaya hazır mısın?</p>
+        <div class="feature-row" aria-label="Kontroller">
+          <span>Sürükle: Hareket</span>
+          <span>Otomatik: Ateş</span>
+        </div>
+        <p class="best-line">En iyi skor <strong id="startBest">0</strong></p>
+        <button id="startButton" class="primary" type="button">Göreve Başla</button>
+      </div>
+    </section>
+    <section id="upgradeScreen" class="overlay hidden">
+      <div class="panel upgrade-panel">
+        <p class="eyebrow">Dalga <span id="upgradeWave">1</span> tamam</p>
+        <h2>Güçlen</h2>
+        <p class="lead">Bir upgrade seç, bir sonraki dalgaya daha güçlü başla.</p>
+        <div id="upgradeCards" class="upgrade-cards"></div>
+      </div>
+    </section>
+    <section id="pauseScreen" class="overlay hidden">
+      <div class="panel compact-panel">
+        <p class="eyebrow">Mola</p>
+        <h2>Duraklatıldı</h2>
+        <button id="resumeButton" class="primary" type="button">Devam Et</button>
+        <button id="pauseRestartButton" class="secondary" type="button">Yeni Oyun</button>
       </div>
     </section>
     <section id="gameOverScreen" class="overlay hidden">
-      <div class="panel">
+      <div class="panel compact-panel">
         <p class="eyebrow">Oyun bitti</p>
-        <h2>Skor: <span id="finalScore">0</span></h2>
-        <button id="restartButton" class="primary">Tekrar Oyna</button>
+        <h2>Skor <span id="finalScore">0</span></h2>
+        <div class="result-grid">
+          <div><span>Dalga</span><strong id="finalWave">1</strong></div>
+          <div><span>Rekor</span><strong id="finalBest">0</strong></div>
+        </div>
+        <button id="restartButton" class="primary" type="button">Tekrar Oyna</button>
       </div>
     </section>
+    <div id="toast" class="toast hidden" role="status"></div>
   </main>
   <script src="game.js"></script>
 </body>
