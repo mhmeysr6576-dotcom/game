@@ -1,16 +1,15 @@
-# Neon Nova
+# Sokak 3D
 
-Tarayıcıda çalışan, mobil öncelikli neon arkade uzay oyunu. Her dalgadan sonra upgrade seçilir; her beşinci dalga boss savaşını tetikler.
+Tarayıcıda çalışan, mobil öncelikli 3D 3v3 sokak futbolu oyunu. Harici oyun motoru veya npm bağımlılığı yoktur; 3D sahne doğrudan WebGL ile çizilir.
 
 ## Özellikler
 
-- Dokunmatik sürükleme, fare ve klavye ile hareket
-- Otomatik hedefleme ve ateş
-- Dört düşman tipi ve boss dalgaları
-- Sekiz upgrade türü
-- Kombo skor sistemi ve kalıcı en iyi skor
-- Partikül efektleri, ekran titreşimi ve procedural WebAudio sesleri
-- Duraklatma, ses kontrolü ve PWA manifesti
+- Altı karakterden üç oyuncuyla kadro kurma
+- Her karakterin farklı özel gücü: hız, kalkan, güçlü şut, mıknatıs, takım hızı ve şok
+- 3v3 yapay zekâ, top kontrolü, pas, şut ve oyuncu değiştirme
+- 90 saniyelik maçlar, goller ve tekrar maç
+- WebGL perspektif kamera, ışıklandırma, 3D saha, kale, binalar ve karakterler
+- Dokunmatik joystick ve mobil kontrol düğmeleri
 
 ## Çalıştırma
 
@@ -20,11 +19,12 @@ Projeyi bir statik sunucuyla açıp tarayıcıda `index.html` adresini ziyaret e
 python3 -m http.server 8080
 ```
 
-Ardından `http://localhost:8080` adresini açın. Derleme adımı veya harici bağımlılık yoktur.
+Ardından `http://localhost:8080` adresini açın.
 
 ## Kontroller
 
-- Parmağınızı veya farenizi sürükleyerek gemiyi hareket ettirin.
-- Klavye ile `WASD` veya ok tuşlarını kullanın.
-- Ateş otomatik yapılır.
-- `P` veya `Esc` ile oyunu duraklatın.
+- Sol joystick ile hareket et.
+- `Şut` ve `Pas` düğmelerini kullan.
+- Karakterin özel gücünü `Güç` düğmesiyle aktive et.
+- `Değiştir` ile topa en yakın takım arkadaşını kontrol et.
+- Klavye: `WASD`/ok tuşları hareket, `F` şut, `Q` pas, `E` güç, `Tab` oyuncu değiştirme, `P`/`Esc` duraklatma.

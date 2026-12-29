@@ -6,45 +6,40 @@
   <meta name="theme-color" content="#070b18">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Neon Nova</title>
+  <title>Sokak 3D</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="app">
-    <canvas id="game" aria-label="Neon Nova oyun alanı"></canvas>
+    <canvas id="game" aria-label="3D sokak futbolu sahası"></canvas>
     <header id="hud" class="hud hidden">
-      <div class="hud-row">
-        <div class="stat"><span>Skor</span><strong id="score">0</strong></div>
-        <div class="wave-stat"><span id="waveLabel">Dalga 1</span><strong id="comboLabel">x1</strong></div>
-        <div class="stat align-right"><span>Rekor</span><strong id="bestLabel">0</strong></div>
+      <div class="scoreboard">
+        <div class="score-side"><span>Sen</span><strong id="scoreUser">0</strong></div>
+        <div class="timer"><span id="timerLabel">1:30</span><small id="powerHint">Güç hazır</small></div>
+        <div class="score-side align-right"><span>Rakip</span><strong id="scoreOpp">0</strong></div>
       </div>
-      <div class="health-track" aria-label="Can çubuğu"><div id="healthFill"></div></div>
-      <div class="hud-actions">
-        <button id="soundButton" class="icon-button" type="button">Ses: Açık</button>
-        <button id="pauseButton" class="icon-button" type="button">Duraklat</button>
-      </div>
+      <button id="pauseButton" class="icon-button" type="button">Duraklat</button>
     </header>
-    <section id="startScreen" class="overlay">
-      <div class="panel hero-panel">
-        <p class="eyebrow">Mobil arkade</p>
-        <h1>NEON<span>NOVA</span></h1>
-        <p class="lead">Her dalga daha hızlı. Her upgrade daha güçlü. Rekoru kırmaya hazır mısın?</p>
-        <div class="feature-row" aria-label="Kontroller">
-          <span>Sürükle: Hareket</span>
-          <span>Otomatik: Ateş</span>
-        </div>
-        <p class="best-line">En iyi skor <strong id="startBest">0</strong></p>
-        <button id="startButton" class="primary" type="button">Göreve Başla</button>
+    <section id="squadScreen" class="overlay">
+      <div class="panel squad-panel">
+        <p class="eyebrow">3D sokak futbolu</p>
+        <h1>SOKAK<span>3D</span></h1>
+        <p class="lead">3v3 maç yap. Üç oyuncudan kadronu kur; her karakterin farklı bir özel gücü var.</p>
+        <div id="rosterGrid" class="roster-grid"></div>
+        <p id="squadCount" class="squad-count">3/3 oyuncu seçildi</p>
+        <button id="startMatchButton" class="primary" type="button">Maça Başla</button>
+        <p id="webglError" class="error hidden">Bu tarayıcı WebGL desteklemiyor. Lütfen güncel bir tarayıcı kullan.</p>
       </div>
     </section>
-    <section id="upgradeScreen" class="overlay hidden">
-      <div class="panel upgrade-panel">
-        <p class="eyebrow">Dalga <span id="upgradeWave">1</span> tamam</p>
-        <h2>Güçlen</h2>
-        <p class="lead">Bir upgrade seç, bir sonraki dalgaya daha güçlü başla.</p>
-        <div id="upgradeCards" class="upgrade-cards"></div>
+    <section id="endScreen" class="overlay hidden">
+      <div class="panel compact-panel">
+        <p class="eyebrow">Maç bitti</p>
+        <h2 id="finalResult">Berabere</h2>
+        <p id="finalScore" class="final-score">0 - 0</p>
+        <button id="rematchButton" class="primary" type="button">Tekrar Maç</button>
+        <button id="squadButton" class="secondary" type="button">Kadro Değiştir</button>
       </div>
     </section>
     <section id="pauseScreen" class="overlay hidden">
@@ -52,22 +47,21 @@
         <p class="eyebrow">Mola</p>
         <h2>Duraklatıldı</h2>
         <button id="resumeButton" class="primary" type="button">Devam Et</button>
-        <button id="pauseRestartButton" class="secondary" type="button">Yeni Oyun</button>
+        <button id="quitButton" class="secondary" type="button">Kadroya Dön</button>
       </div>
     </section>
-    <section id="gameOverScreen" class="overlay hidden">
-      <div class="panel compact-panel">
-        <p class="eyebrow">Oyun bitti</p>
-        <h2>Skor <span id="finalScore">0</span></h2>
-        <div class="result-grid">
-          <div><span>Dalga</span><strong id="finalWave">1</strong></div>
-          <div><span>Rekor</span><strong id="finalBest">0</strong></div>
-        </div>
-        <button id="restartButton" class="primary" type="button">Tekrar Oyna</button>
+    <div id="gameControls" class="game-controls hidden">
+      <div id="joystick" class="joystick" aria-label="Hareket kumandası"><div id="knob" class="knob"></div></div>
+      <div class="action-grid">
+        <button id="powerButton" class="action power" type="button">Güç</button>
+        <button id="passButton" class="action" type="button">Pas</button>
+        <button id="shootButton" class="action shoot" type="button">Şut</button>
+        <button id="switchButton" class="action switch" type="button">Değiştir</button>
       </div>
-    </section>
+    </div>
     <div id="toast" class="toast hidden" role="status"></div>
   </main>
+  <script src="renderer.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

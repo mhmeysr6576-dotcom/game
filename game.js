@@ -2,1018 +2,752 @@
   'use strict';
 
   const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
   const ui = {
     hud: document.getElementById('hud'),
-    score: document.getElementById('score'),
-    best: document.getElementById('bestLabel'),
-    wave: document.getElementById('waveLabel'),
-    combo: document.getElementById('comboLabel'),
-    healthFill: document.getElementById('healthFill'),
-    startScreen: document.getElementById('startScreen'),
-    startBest: document.getElementById('startBest'),
-    upgradeScreen: document.getElementById('upgradeScreen'),
-    upgradeWave: document.getElementById('upgradeWave'),
-    upgradeCards: document.getElementById('upgradeCards'),
-    pauseScreen: document.getElementById('pauseScreen'),
-    gameOverScreen: document.getElementById('gameOverScreen'),
+    scoreUser: document.getElementById('scoreUser'),
+    scoreOpp: document.getElementById('scoreOpp'),
+    timerLabel: document.getElementById('timerLabel'),
+    powerHint: document.getElementById('powerHint'),
+    squadScreen: document.getElementById('squadScreen'),
+    rosterGrid: document.getElementById('rosterGrid'),
+    squadCount: document.getElementById('squadCount'),
+    startMatchButton: document.getElementById('startMatchButton'),
+    webglError: document.getElementById('webglError'),
+    endScreen: document.getElementById('endScreen'),
+    finalResult: document.getElementById('finalResult'),
     finalScore: document.getElementById('finalScore'),
-    finalWave: document.getElementById('finalWave'),
-    finalBest: document.getElementById('finalBest'),
-    soundButton: document.getElementById('soundButton')
+    pauseScreen: document.getElementById('pauseScreen'),
+    gameControls: document.getElementById('gameControls'),
+    joystick: document.getElementById('joystick'),
+    knob: document.getElementById('knob'),
+    powerButton: document.getElementById('powerButton'),
+    passButton: document.getElementById('passButton'),
+    shootButton: document.getElementById('shootButton'),
+    switchButton: document.getElementById('switchButton'),
+    toast: document.getElementById('toast')
   };
 
-  const TAU = Math.PI * 2;
-  const STORAGE_KEY = 'neon-nova-save-v1';
-  const upgradeDefs = [
-    { id: 'damage', icon: '✦', name: 'Hasar', desc: 'Mermi hasarı +0.5', max: 5 },
-    { id: 'fireRate', icon: '»', name: 'Ateş Hızı', desc: 'Ateş aralığı %12 kısalır', max: 5 },
-    { id: 'multishot', icon: '⋔', name: 'Çoklu Ateş', desc: 'Bir mermi daha eklenir', max: 4 },
-    { id: 'speed', icon: '↗', name: 'Manevra', desc: 'Geminin hareket hızı artar', max: 5 },
-    { id: 'shield', icon: '◇', name: 'Kalkan', desc: 'Maksimum can +1 ve can yenilenir', max: 4 },
-    { id: 'magnet', icon: '◎', name: 'Mıknatıs', desc: 'Enerji toplama alanı büyür', max: 4 },
-    { id: 'crit', icon: '✧', name: 'Kritik', desc: 'Kritik vuruş şansı %8 artar', max: 5 },
-    { id: 'pierce', icon: '↟', name: 'Delici', desc: 'Mermiler bir düşmandan daha geçer', max: 3 }
+  const HALF_WIDTH = 10;
+  const HALF_LENGTH = 18;
+  const GOAL_WIDTH = 3;
+  const GOAL_HEIGHT = 2.5;
+  const MATCH_TIME = 90;
+  const roster = [
+    { id: 'leo', name: 'Leo', power: 'Yıldırım', type: 'speed', desc: '3 saniye hız patlaması', color: [0.2, 0.9, 1] },
+    { id: 'mila', name: 'Mila', power: 'Duvar', type: 'shield', desc: '5 saniye savunma kalkanı', color: [0.55, 0.45, 1] },
+    { id: 'rex', name: 'Rex', power: 'Ateş', type: 'shot', desc: 'Güçlü ve eğri şut', color: [1, 0.45, 0.2] },
+    { id: 'zey', name: 'Zey', power: 'Mıknatıs', type: 'magnet', desc: 'Topu kendine çeker', color: [0.3, 1, 0.6] },
+    { id: 'kai', name: 'Kai', power: 'Radar', type: 'pass', desc: 'Takım arkadaşları hızlanır', color: [1, 0.8, 0.25] },
+    { id: 'nova', name: 'Nova', power: 'Şok', type: 'stun', desc: 'Yakındaki rakipleri sersemletir', color: [1, 0.35, 0.75] }
   ];
-  const saved = loadSave();
-  const game = {
-    mode: 'menu',
-    score: 0,
-    best: saved.best,
-    wave: 1,
-    combo: 1,
-    comboTimer: 0,
-    spawnLeft: 0,
-    spawnTimer: 0,
-    waveBanner: 0,
-    shake: 0,
-    time: 0
-  };
 
-  let width = 0;
-  let height = 0;
-  let lastTime = 0;
-  let player = null;
-  let enemies = [];
-  let bullets = [];
-  let enemyBullets = [];
-  let particles = [];
-  let pickups = [];
-  let floaters = [];
-  let stars = [];
-  let nebulae = [];
-  let upgradeLevels = {};
-  let audioCtx = null;
-  let soundOn = saved.sound;
-  const pointer = { x: 0, y: 0, active: false };
+  let renderer = null;
+  try {
+    renderer = new window.StreetRenderer(canvas);
+  } catch {
+    ui.webglError.classList.remove('hidden');
+  }
+
+  const selected = new Set([0, 1, 2]);
   const keys = new Set();
+  const input = { x: 0, y: 0 };
+  let mode = 'squad';
+  let players = [];
+  let ball = createBall();
+  let score = [0, 0];
+  let timeLeft = MATCH_TIME;
+  let controlled = 0;
+  let lastTime = 0;
+  let toastTimer = 0;
+  let joystickPointer = null;
 
-  function loadSave() {
-    try {
-      const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-      return { best: Number(value.best) || 0, sound: value.sound !== false };
-    } catch {
-      return { best: 0, sound: true };
-    }
+  function createBall() {
+    return { x: 0, y: 0.35, z: 0, vx: 0, vy: 0, vz: 0, owner: null, lastTouch: null, pickupDelay: 0 };
   }
 
-  function saveGame() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ best: game.best, sound: soundOn }));
-    } catch {
-      return;
-    }
+  function cssColor(color) {
+    return `rgb(${color.map((value) => Math.round(value * 255)).join(',')})`;
   }
 
-  function resetUpgrades() {
-    upgradeLevels = Object.fromEntries(upgradeDefs.map((definition) => [definition.id, 0]));
-  }
-
-  function createPlayer() {
+  function makePlayer(definition, team, index) {
     return {
-      x: width / 2,
-      y: height - 104,
-      tx: width / 2,
-      ty: height - 104,
-      radius: 16,
-      health: 3,
-      maxHealth: 3,
-      fireTimer: 0,
-      invulnerable: 0
+      def: definition,
+      team,
+      index,
+      x: (index - 1) * 5,
+      z: team === 0 ? 7 - index * 2 : -7 + index * 2,
+      vx: 0,
+      vz: 0,
+      facing: team === 0 ? Math.PI : 0,
+      speed: (team === 0 ? 4.6 : 4.2) + index * 0.12,
+      radius: 0.45,
+      color: team === 0 ? definition.color : [0.95, 0.25 + index * 0.08, 0.35],
+      cooldown: 0,
+      stun: 0,
+      shield: 0,
+      buffSpeed: 0,
+      buffShot: 0,
+      tackleCooldown: 0,
+      shootCooldown: 0,
+      passCooldown: 0
     };
   }
 
-  function getStats() {
-    return {
-      damage: 1 + upgradeLevels.damage * 0.5,
-      fireInterval: Math.max(0.09, 0.34 * Math.pow(0.88, upgradeLevels.fireRate)),
-      shots: 1 + upgradeLevels.multishot,
-      speed: 430 * (1 + upgradeLevels.speed * 0.12),
-      magnet: 90 + upgradeLevels.magnet * 70,
-      crit: 0.05 + upgradeLevels.crit * 0.08,
-      pierce: upgradeLevels.pierce
-    };
-  }
-
-  function initBackground() {
-    const starCount = Math.max(55, Math.min(150, Math.floor((width * height) / 8500)));
-    stars = Array.from({ length: starCount }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      size: 0.5 + Math.random() * 1.8,
-      speed: 10 + Math.random() * 42,
-      alpha: 0.25 + Math.random() * 0.65
-    }));
-    nebulae = [
-      { x: width * 0.18, y: height * 0.2, radius: width * 0.55, color: '34, 211, 238', phase: 0 },
-      { x: width * 0.85, y: height * 0.42, radius: width * 0.48, color: '129, 140, 248', phase: 2 },
-      { x: width * 0.45, y: height * 0.85, radius: width * 0.62, color: '244, 114, 182', phase: 4 }
-    ];
-  }
-
-  function resize() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.round(width * ratio);
-    canvas.height = Math.round(height * ratio);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    initBackground();
-    if (!player) {
-      player = createPlayer();
-      pointer.x = player.x;
-      pointer.y = player.y;
-    } else {
-      player.x = Math.max(player.radius, Math.min(width - player.radius, player.x));
-      player.y = Math.max(height * 0.25, Math.min(height - player.radius - 70, player.y));
-      player.tx = Math.max(player.radius, Math.min(width - player.radius, player.tx));
-      player.ty = Math.max(height * 0.25, Math.min(height - player.radius - 70, player.ty));
-    }
-  }
-
-  function hideOverlays() {
-    ui.startScreen.classList.add('hidden');
-    ui.upgradeScreen.classList.add('hidden');
-    ui.pauseScreen.classList.add('hidden');
-    ui.gameOverScreen.classList.add('hidden');
-  }
-
-  function startGame() {
-    ensureAudio();
-    resetUpgrades();
-    player = createPlayer();
-    pointer.x = player.x;
-    pointer.y = player.y;
-    pointer.active = false;
-    enemies = [];
-    bullets = [];
-    enemyBullets = [];
-    particles = [];
-    pickups = [];
-    floaters = [];
-    game.score = 0;
-    game.combo = 1;
-    game.comboTimer = 0;
-    game.shake = 0;
-    hideOverlays();
-    ui.hud.classList.remove('hidden');
-    startWave(1);
-  }
-
-  function startWave(number) {
-    game.wave = number;
-    game.mode = 'playing';
-    game.spawnLeft = number % 5 === 0 ? 4 + Math.floor(number / 2) : 5 + number * 2;
-    game.spawnTimer = 0.45;
-    game.waveBanner = 1.8;
-    if (number % 5 === 0) {
-      spawnEnemy('boss');
-    }
-    updateHUD();
-  }
-
-  function completeWave() {
-    if (game.mode !== 'playing') {
-      return;
-    }
-    game.score += game.wave * 25;
-    game.best = Math.max(game.best, game.score);
-    bullets = [];
-    enemyBullets = [];
-    saveGame();
-    const choices = getUpgradeChoices();
-    if (!choices.length) {
-      startWave(game.wave + 1);
-      return;
-    }
-    game.mode = 'upgrade';
-    showUpgrades(choices);
-    updateHUD();
-  }
-
-  function getUpgradeChoices() {
-    const available = upgradeDefs.filter((definition) => upgradeLevels[definition.id] < definition.max);
-    for (let i = available.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [available[i], available[j]] = [available[j], available[i]];
-    }
-    return available.slice(0, 3);
-  }
-
-  function showUpgrades(choices) {
-    ui.upgradeWave.textContent = String(game.wave);
-    ui.upgradeCards.replaceChildren();
-    for (const definition of choices) {
+  function renderRoster() {
+    ui.rosterGrid.replaceChildren();
+    roster.forEach((definition, index) => {
       const button = document.createElement('button');
-      const level = upgradeLevels[definition.id];
+      const isSelected = selected.has(index);
       button.type = 'button';
-      button.className = 'upgrade-card';
-      button.innerHTML = `<span class="upgrade-icon">${definition.icon}</span><span class="upgrade-name">${definition.name}</span><span class="upgrade-desc">${definition.desc}</span><span class="upgrade-level">Seviye ${level + 1}/${definition.max}</span>`;
-      button.addEventListener('click', () => chooseUpgrade(definition.id));
-      ui.upgradeCards.append(button);
-    }
-    ui.upgradeScreen.classList.remove('hidden');
+      button.className = `roster-card${isSelected ? ' selected' : ''}`;
+      button.innerHTML = `<span class="player-dot" style="background:${cssColor(definition.color)};color:${cssColor(definition.color)}"></span><span class="player-name">${definition.name}</span><span class="player-power">${definition.power}</span><span class="player-desc">${definition.desc}</span>${isSelected ? '<span class="selected-mark">✓</span>' : ''}`;
+      button.addEventListener('click', () => togglePlayer(index));
+      ui.rosterGrid.append(button);
+    });
+    ui.squadCount.textContent = `${selected.size}/3 oyuncu seçildi`;
+    ui.startMatchButton.disabled = selected.size !== 3 || !renderer;
   }
 
-  function chooseUpgrade(id) {
-    if (game.mode !== 'upgrade' || upgradeLevels[id] >= upgradeDefs.find((definition) => definition.id === id).max) {
+  function togglePlayer(index) {
+    if (selected.has(index)) {
+      selected.delete(index);
+    } else if (selected.size < 3) {
+      selected.add(index);
+    } else {
+      showToast('Kadro dolu: önce bir oyuncu çıkar');
       return;
     }
-    ensureAudio();
-    upgradeLevels[id] += 1;
-    if (id === 'shield') {
-      player.maxHealth += 1;
-      player.health = Math.min(player.maxHealth, player.health + 1);
-    }
-    playSound('upgrade');
-    ui.upgradeScreen.classList.add('hidden');
-    startWave(game.wave + 1);
+    renderRoster();
   }
 
-  function endGame() {
-    game.mode = 'gameover';
-    game.best = Math.max(game.best, game.score);
-    saveGame();
-    ui.finalScore.textContent = String(game.score);
-    ui.finalWave.textContent = String(game.wave);
-    ui.finalBest.textContent = String(game.best);
-    ui.startBest.textContent = String(game.best);
-    ui.gameOverScreen.classList.remove('hidden');
+  function showToast(text) {
+    ui.toast.textContent = text;
+    ui.toast.classList.remove('hidden');
+    toastTimer = 1.7;
+  }
+
+  function updateToast(dt) {
+    if (toastTimer <= 0) {
+      return;
+    }
+    toastTimer -= dt;
+    if (toastTimer <= 0) {
+      ui.toast.classList.add('hidden');
+    }
+  }
+
+  function resetPositions() {
+    for (const player of players) {
+      player.x = (player.index - 1) * 5;
+      player.z = player.team === 0 ? 7 - player.index * 2 : -7 + player.index * 2;
+      player.vx = 0;
+      player.vz = 0;
+      player.stun = 0;
+      player.facing = player.team === 0 ? Math.PI : 0;
+    }
+    ball = createBall();
+  }
+
+  function resetKickoff(team) {
+    resetPositions();
+    const receiver = players.find((player) => player.team === team && player.index === 1) || players.find((player) => player.team === team);
+    if (receiver) {
+      ball.owner = receiver;
+      ball.lastTouch = receiver;
+    }
+  }
+
+  function startMatch() {
+    if (selected.size !== 3 || !renderer) {
+      return;
+    }
+    const userDefinitions = [...selected].map((index) => roster[index]);
+    const opponentDefinitions = roster.filter((definition, index) => !selected.has(index));
+    players = [
+      ...userDefinitions.map((definition, index) => makePlayer(definition, 0, index)),
+      ...opponentDefinitions.map((definition, index) => makePlayer(definition, 1, index))
+    ];
+    score = [0, 0];
+    timeLeft = MATCH_TIME;
+    controlled = 0;
+    input.x = 0;
+    input.y = 0;
+    resetPositions();
+    mode = 'playing';
+    ui.squadScreen.classList.add('hidden');
+    ui.endScreen.classList.add('hidden');
+    ui.pauseScreen.classList.add('hidden');
+    ui.hud.classList.remove('hidden');
+    ui.gameControls.classList.remove('hidden');
+    updateHUD();
+    showToast('Maç başladı!');
+  }
+
+  function quitToSquad() {
+    mode = 'squad';
+    players = [];
+    ball = createBall();
+    input.x = 0;
+    input.y = 0;
     ui.hud.classList.add('hidden');
-    playSound('gameover');
+    ui.gameControls.classList.add('hidden');
+    ui.endScreen.classList.add('hidden');
+    ui.pauseScreen.classList.add('hidden');
+    ui.squadScreen.classList.remove('hidden');
+    renderRoster();
+  }
+
+  function endMatch() {
+    mode = 'ended';
+    input.x = 0;
+    input.y = 0;
+    ui.finalResult.textContent = score[0] > score[1] ? 'Kazandın!' : score[0] < score[1] ? 'Kaybettin' : 'Berabere';
+    ui.finalScore.textContent = `${score[0]} - ${score[1]}`;
+    ui.endScreen.classList.remove('hidden');
+    ui.hud.classList.add('hidden');
+    ui.gameControls.classList.add('hidden');
   }
 
   function togglePause() {
-    if (game.mode === 'playing') {
-      game.mode = 'paused';
-      pointer.active = false;
+    if (mode === 'playing') {
+      mode = 'paused';
+      input.x = 0;
+      input.y = 0;
       ui.pauseScreen.classList.remove('hidden');
-    } else if (game.mode === 'paused') {
-      game.mode = 'playing';
+    } else if (mode === 'paused') {
+      mode = 'playing';
       ui.pauseScreen.classList.add('hidden');
       lastTime = performance.now();
     }
   }
 
-  function updateHUD() {
-    if (game.score > game.best) {
-      game.best = game.score;
-    }
-    const health = player ? Math.max(0, player.health) : 3;
-    const maxHealth = player ? player.maxHealth : 3;
-    ui.score.textContent = String(game.score);
-    ui.best.textContent = String(game.best);
-    ui.wave.textContent = `Dalga ${game.wave}`;
-    ui.combo.textContent = `x${game.combo}`;
-    ui.healthFill.style.width = `${Math.max(0, Math.min(100, (health / maxHealth) * 100))}%`;
-    ui.healthFill.classList.toggle('low', health / maxHealth <= 0.34);
-  }
-
-  function ensureAudio() {
-    if (!soundOn) {
+  function switchPlayer() {
+    if (mode !== 'playing') {
       return;
     }
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) {
-      return;
-    }
-    if (!audioCtx) {
-      audioCtx = new AudioContextClass();
-    }
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {});
-    }
-  }
-
-  function playSound(kind) {
-    if (!soundOn || !audioCtx) {
-      return;
-    }
-    const sounds = {
-      shoot: [520, 0.05, 'square', 0.018],
-      hit: [190, 0.06, 'sawtooth', 0.025],
-      explosion: [95, 0.18, 'sawtooth', 0.05],
-      hurt: [120, 0.24, 'square', 0.07],
-      upgrade: [660, 0.24, 'sine', 0.07],
-      gameover: [110, 0.55, 'sawtooth', 0.07],
-      enemyShoot: [240, 0.07, 'triangle', 0.015]
-    };
-    const sound = sounds[kind];
-    if (!sound) {
-      return;
-    }
-    const [frequency, duration, type, volume] = sound;
-    const now = audioCtx.currentTime;
-    const oscillator = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, now);
-    oscillator.frequency.exponentialRampToValueAtTime(Math.max(40, frequency * 0.62), now + duration);
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    oscillator.connect(gain);
-    gain.connect(audioCtx.destination);
-    oscillator.start(now);
-    oscillator.stop(now + duration);
-  }
-
-  function updateSoundButton() {
-    ui.soundButton.textContent = `Ses: ${soundOn ? 'Açık' : 'Kapalı'}`;
-  }
-
-  function burst(x, y, color, count = 10, force = 1) {
-    for (let i = 0; i < count; i += 1) {
-      const angle = Math.random() * TAU;
-      const speed = (35 + Math.random() * 155) * force;
-      const life = 0.3 + Math.random() * 0.45;
-      particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        life,
-        maxLife: life,
-        size: 1.5 + Math.random() * 3.5,
-        color
-      });
-    }
-  }
-
-  function addFloater(x, y, text, color = '#a5f3fc') {
-    floaters.push({ x, y, text, color, life: 0.9, maxLife: 0.9 });
-  }
-
-  function damagePlayer(amount) {
-    if (game.mode !== 'playing' || player.invulnerable > 0) {
-      return;
-    }
-    player.health -= amount;
-    player.invulnerable = 1.05;
-    game.shake = 15;
-    burst(player.x, player.y, '#fb7185', 20, 1.2);
-    playSound('hurt');
-    updateHUD();
-    if (player.health <= 0) {
-      endGame();
-    }
-  }
-
-  function spawnEnemy(type) {
-    if (type === 'boss') {
-      const health = 26 + game.wave * 7;
-      enemies.push({
-        type,
-        x: width / 2,
-        y: -50,
-        radius: 46,
-        health,
-        maxHealth: health,
-        speed: 55,
-        drift: 0,
-        phase: 0,
-        fireTimer: 1.2,
-        value: 500,
-        color: '#f43f5e',
-        hitFlash: 0,
-        dead: false
-      });
-      return;
-    }
-    const types = {
-      drone: { radius: 14, health: 1 + game.wave * 0.12, speed: 70 + game.wave * 4, drift: 55, value: 10, color: '#fb7185' },
-      zig: { radius: 15, health: 1.4 + game.wave * 0.14, speed: 84 + game.wave * 4, drift: 135, value: 15, color: '#f472b6' },
-      tank: { radius: 23, health: 4 + game.wave * 0.45, speed: 42 + game.wave * 3, drift: 35, value: 30, color: '#fbbf24' },
-      shooter: { radius: 17, health: 2 + game.wave * 0.2, speed: 58 + game.wave * 3, drift: 70, value: 25, color: '#a78bfa' }
-    };
-    const config = types[type] || types.drone;
-    const health = config.health;
-    enemies.push({
-      type,
-      x: config.radius + Math.random() * Math.max(1, width - config.radius * 2),
-      y: -config.radius,
-      radius: config.radius,
-      health,
-      maxHealth: health,
-      speed: config.speed,
-      drift: config.drift,
-      phase: Math.random() * TAU,
-      fireTimer: 0.8 + Math.random(),
-      holdY: type === 'tank' ? height * 0.22 : type === 'shooter' ? height * 0.34 : 0,
-      holdTimer: 3.5 + Math.random() * 2,
-      value: config.value,
-      color: config.color,
-      hitFlash: 0,
-      dead: false
-    });
-  }
-
-  function chooseEnemyType() {
-    const roll = Math.random();
-    if (game.wave >= 4 && roll > 0.56 && roll < 0.76) {
-      return 'shooter';
-    }
-    if (game.wave >= 3 && roll >= 0.76) {
-      return 'tank';
-    }
-    if (game.wave >= 2 && roll < 0.28) {
-      return 'zig';
-    }
-    return 'drone';
-  }
-
-  function firePlayer() {
-    const stats = getStats();
-    let target = null;
+    let best = null;
     let nearest = Infinity;
-    for (const enemy of enemies) {
-      if (enemy.dead) {
+    for (const player of players) {
+      if (player.team !== 0 || player.index === controlled) {
         continue;
       }
-      const distance = (enemy.x - player.x) ** 2 + (enemy.y - player.y) ** 2;
+      const distance = (player.x - ball.x) ** 2 + (player.z - ball.z) ** 2;
       if (distance < nearest) {
         nearest = distance;
-        target = enemy;
+        best = player;
       }
     }
-    const baseAngle = target ? Math.atan2(target.y - player.y, target.x - player.x) : -Math.PI / 2;
-    const critical = Math.random() < stats.crit;
-    for (let i = 0; i < stats.shots; i += 1) {
-      const angle = baseAngle + (i - (stats.shots - 1) / 2) * 0.11;
-      bullets.push({
-        x: player.x + Math.cos(angle) * 20,
-        y: player.y + Math.sin(angle) * 20,
-        vx: Math.cos(angle) * 560,
-        vy: Math.sin(angle) * 560,
-        radius: 4,
-        damage: stats.damage * (critical ? 2 : 1),
-        crit: critical,
-        pierce: stats.pierce,
-        dead: false
-      });
-    }
-    playSound('shoot');
-  }
-
-  function enemyShoot(enemy) {
-    const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
-    const speed = 170 + game.wave * 5;
-    enemyBullets.push({
-      x: enemy.x,
-      y: enemy.y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
-      radius: 5,
-      life: 7,
-      dead: false
-    });
-    playSound('enemyShoot');
-  }
-
-  function bossShoot(enemy) {
-    const count = 10 + Math.min(6, Math.floor(game.wave / 2));
-    const speed = 145 + game.wave * 4;
-    for (let i = 0; i < count; i += 1) {
-      const angle = (i / count) * TAU + enemy.phase * 0.2;
-      enemyBullets.push({
-        x: enemy.x,
-        y: enemy.y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        radius: 6,
-        life: 8,
-        dead: false
-      });
-    }
-    playSound('enemyShoot');
-  }
-
-  function killEnemy(enemy) {
-    if (enemy.dead) {
-      return;
-    }
-    enemy.dead = true;
-    game.combo = game.comboTimer > 0 ? Math.min(8, game.combo + 1) : 1;
-    game.comboTimer = 2.4;
-    const points = enemy.value * game.combo;
-    game.score += points;
-    addFloater(enemy.x, enemy.y, `+${points}`, enemy.crit ? '#fbbf24' : '#a5f3fc');
-    burst(enemy.x, enemy.y, enemy.color, enemy.type === 'boss' ? 42 : 14, enemy.type === 'boss' ? 1.8 : 1);
-    if (enemy.type === 'boss') {
-      game.shake = 22;
-      for (let i = 0; i < 12; i += 1) {
-        pickups.push({ x: enemy.x, y: enemy.y, vx: (Math.random() - 0.5) * 220, vy: (Math.random() - 0.5) * 220, phase: Math.random() * TAU, type: i === 0 ? 'heart' : 'gem', dead: false });
-      }
-    } else if (Math.random() < 0.28) {
-      pickups.push({ x: enemy.x, y: enemy.y, vx: 0, vy: 35, phase: Math.random() * TAU, type: Math.random() < 0.08 ? 'heart' : 'gem', dead: false });
-    }
-    playSound('explosion');
-  }
-
-  function updateBackground(dt) {
-    game.time += dt;
-    for (const star of stars) {
-      star.y += (star.speed + game.wave * 2) * dt;
-      if (star.y > height + 4) {
-        star.y = -4;
-        star.x = Math.random() * width;
-      }
+    if (best) {
+      controlled = best.index;
+      showToast(`${best.def.name} kontrolde`);
+      updateHUD();
     }
   }
 
-  function updatePlayer(dt) {
-    const stats = getStats();
-    let horizontal = 0;
-    let vertical = 0;
-    if (keys.has('ArrowLeft') || keys.has('KeyA')) horizontal -= 1;
-    if (keys.has('ArrowRight') || keys.has('KeyD')) horizontal += 1;
-    if (keys.has('ArrowUp') || keys.has('KeyW')) vertical -= 1;
-    if (keys.has('ArrowDown') || keys.has('KeyS')) vertical += 1;
-    if (horizontal || vertical) {
-      player.tx += horizontal * stats.speed * dt;
-      player.ty += vertical * stats.speed * dt;
-    }
-    player.tx = Math.max(player.radius, Math.min(width - player.radius, player.tx));
-    player.ty = Math.max(height * 0.25, Math.min(height - player.radius - 70, player.ty));
-    const dx = player.tx - player.x;
-    const dy = player.ty - player.y;
-    const distance = Math.hypot(dx, dy);
-    const step = stats.speed * dt;
-    if (distance > step && distance > 0) {
-      player.x += (dx / distance) * step;
-      player.y += (dy / distance) * step;
+  function movePlayer(player, dx, dy, dt) {
+    const length = Math.hypot(dx, dy);
+    if (length > 0.05) {
+      const magnitude = Math.min(1, length);
+      const speed = player.speed * (player.buffSpeed > 0 ? 1.8 : 1) * magnitude;
+      player.vx = (dx / length) * speed;
+      player.vz = (dy / length) * speed;
+      player.facing = Math.atan2(dx / length, dy / length);
     } else {
-      player.x = player.tx;
-      player.y = player.ty;
+      player.vx *= Math.pow(0.001, dt);
+      player.vz *= Math.pow(0.001, dt);
     }
-    player.invulnerable = Math.max(0, player.invulnerable - dt);
-    player.fireTimer -= dt;
-    if (player.fireTimer <= 0) {
-      firePlayer();
-      player.fireTimer = stats.fireInterval;
-    }
+    player.x += player.vx * dt;
+    player.z += player.vz * dt;
+    player.x = Math.max(-HALF_WIDTH - 0.5, Math.min(HALF_WIDTH + 0.5, player.x));
+    player.z = Math.max(-HALF_LENGTH - 0.5, Math.min(HALF_LENGTH + 0.5, player.z));
   }
 
-  function updateSpawning(dt) {
-    if (game.spawnLeft <= 0) {
-      return;
-    }
-    game.spawnTimer -= dt;
-    if (game.spawnTimer > 0) {
-      return;
-    }
-    spawnEnemy(chooseEnemyType());
-    game.spawnLeft -= 1;
-    game.spawnTimer = Math.max(0.18, 0.72 - game.wave * 0.025) * (0.75 + Math.random() * 0.5);
+  function moveToward(player, x, z, dt) {
+    movePlayer(player, x - player.x, z - player.z, dt);
   }
 
-  function updateBullets(dt) {
-    for (const bullet of bullets) {
-      bullet.x += bullet.vx * dt;
-      bullet.y += bullet.vy * dt;
-      if (bullet.x < -30 || bullet.x > width + 30 || bullet.y < -30 || bullet.y > height + 30) {
-        bullet.dead = true;
-      }
-    }
-    for (const bullet of bullets) {
-      if (bullet.dead) {
+  function nearestToBall(team) {
+    let best = null;
+    let nearest = Infinity;
+    for (const player of players) {
+      if (player.team !== team || player.stun > 0 || (player.team === 0 && player.index === controlled)) {
         continue;
       }
-      for (const enemy of enemies) {
-        if (enemy.dead) {
+      const distance = (player.x - ball.x) ** 2 + (player.z - ball.z) ** 2;
+      if (distance < nearest) {
+        nearest = distance;
+        best = player;
+      }
+    }
+    return best;
+  }
+
+  function nearestToPoint(team, x, z) {
+    let best = null;
+    let nearest = Infinity;
+    for (const player of players) {
+      if (player.team !== team || player.stun > 0 || (player.team === 0 && player.index === controlled)) {
+        continue;
+      }
+      const distance = (player.x - x) ** 2 + (player.z - z) ** 2;
+      if (distance < nearest) {
+        nearest = distance;
+        best = player;
+      }
+    }
+    return best;
+  }
+
+  function nearestOpponent(player) {
+    let best = null;
+    let nearest = Infinity;
+    for (const opponent of players) {
+      if (opponent.team === player.team) {
+        continue;
+      }
+      const distance = (opponent.x - player.x) ** 2 + (opponent.z - player.z) ** 2;
+      if (distance < nearest) {
+        nearest = distance;
+        best = opponent;
+      }
+    }
+    return best;
+  }
+
+  function moveToFormation(player, dt) {
+    const attacking = ball.owner && ball.owner.team === player.team;
+    const direction = player.team === 0 ? -1 : 1;
+    const targetX = (player.index - 1) * 5;
+    const targetZ = (player.team === 0 ? 6 : -6) + direction * (attacking ? 4 : 0);
+    if (Math.hypot(targetX - player.x, targetZ - player.z) > 1) {
+      moveToward(player, targetX, targetZ, dt);
+    } else {
+      movePlayer(player, 0, 0, dt);
+    }
+  }
+
+  function updateUser(player, dt) {
+    if (player.stun > 0) {
+      movePlayer(player, 0, 0, dt);
+      return;
+    }
+    let dx = input.x;
+    let dy = input.y;
+    if (keys.has('ArrowLeft') || keys.has('KeyA')) dx -= 1;
+    if (keys.has('ArrowRight') || keys.has('KeyD')) dx += 1;
+    if (keys.has('ArrowUp') || keys.has('KeyW')) dy -= 1;
+    if (keys.has('ArrowDown') || keys.has('KeyS')) dy += 1;
+    movePlayer(player, dx, dy, dt);
+  }
+
+  function updateAI(player, dt) {
+    if (player.stun > 0) {
+      movePlayer(player, 0, 0, dt);
+      return;
+    }
+    const owner = ball.owner;
+    if (owner === player) {
+      const goalZ = player.team === 0 ? -HALF_LENGTH : HALF_LENGTH;
+      const goalDistance = Math.hypot(player.x, player.z - goalZ);
+      const defender = nearestOpponent(player);
+      const defenderDistance = defender ? Math.hypot(defender.x - player.x, defender.z - player.z) : Infinity;
+      if (goalDistance < 12 && player.shootCooldown <= 0) {
+        shootBall(player, false);
+      } else if (defenderDistance < 1.15 && player.passCooldown <= 0) {
+        passBall(player);
+      } else {
+        moveToward(player, 0, goalZ, dt);
+      }
+    } else if (!owner) {
+      if (nearestToBall(player.team) === player) {
+        moveToward(player, ball.x, ball.z, dt);
+      } else {
+        moveToFormation(player, dt);
+      }
+    } else if (owner.team !== player.team) {
+      if (nearestToPoint(player.team, owner.x, owner.z) === player) {
+        moveToward(player, owner.x, owner.z, dt);
+      } else {
+        moveToFormation(player, dt);
+      }
+    } else {
+      moveToFormation(player, dt);
+    }
+    if (player.cooldown <= 0 && Math.random() < dt * 0.08) {
+      activatePower(player);
+    }
+  }
+
+  function updatePlayers(dt) {
+    for (const player of players) {
+      player.cooldown = Math.max(0, player.cooldown - dt);
+      player.stun = Math.max(0, player.stun - dt);
+      player.shield = Math.max(0, player.shield - dt);
+      player.buffSpeed = Math.max(0, player.buffSpeed - dt);
+      player.buffShot = Math.max(0, player.buffShot - dt);
+      player.tackleCooldown = Math.max(0, player.tackleCooldown - dt);
+      player.shootCooldown = Math.max(0, player.shootCooldown - dt);
+      player.passCooldown = Math.max(0, player.passCooldown - dt);
+      if (player.team === 0 && player.index === controlled) {
+        updateUser(player, dt);
+      } else {
+        updateAI(player, dt);
+      }
+    }
+  }
+
+  function shootBall(player, isUser) {
+    if (ball.owner !== player) {
+      return;
+    }
+    const spread = isUser ? 0 : player.team === 0 ? 1.2 : 2.8;
+    const targetX = (Math.random() - 0.5) * spread;
+    const targetZ = player.team === 0 ? -HALF_LENGTH : HALF_LENGTH;
+    let dx = targetX - player.x;
+    let dz = targetZ - player.z;
+    const length = Math.hypot(dx, dz) || 1;
+    dx /= length;
+    dz /= length;
+    const power = player.buffShot > 0 ? 30 : 22;
+    ball.owner = null;
+    ball.pickupDelay = 0.3;
+    ball.x = player.x + dx * 0.7;
+    ball.z = player.z + dz * 0.7;
+    ball.y = 0.35;
+    ball.vx = dx * power;
+    ball.vz = dz * power;
+    if (player.buffShot > 0) {
+      ball.vx += -dz * 5;
+      ball.vz += dx * 5;
+    }
+    ball.vy = player.buffShot > 0 ? 5.5 : 4.2;
+    ball.lastTouch = player;
+    player.buffShot = 0;
+    player.shootCooldown = 1.2;
+  }
+
+  function passBall(player) {
+    if (ball.owner !== player) {
+      return;
+    }
+    const teammates = players
+      .filter((candidate) => candidate.team === player.team && candidate !== player)
+      .sort((a, b) => ((a.x - player.x) ** 2 + (a.z - player.z) ** 2) - ((b.x - player.x) ** 2 + (b.z - player.z) ** 2));
+    const teammate = teammates[0];
+    if (!teammate) {
+      return;
+    }
+    const dx = teammate.x - player.x;
+    const dz = teammate.z - player.z;
+    const length = Math.hypot(dx, dz) || 1;
+    ball.owner = null;
+    ball.pickupDelay = 0.2;
+    ball.x = player.x + (dx / length) * 0.6;
+    ball.z = player.z + (dz / length) * 0.6;
+    ball.y = 0.35;
+    ball.vx = (dx / length) * 14;
+    ball.vz = (dz / length) * 14;
+    ball.vy = 2.2;
+    ball.lastTouch = player;
+    player.passCooldown = 1;
+  }
+
+  function userShoot() {
+    if (mode === 'playing') {
+      shootBall(players[controlled], true);
+    }
+  }
+
+  function userPass() {
+    if (mode === 'playing') {
+      passBall(players[controlled]);
+    }
+  }
+
+  function userPower() {
+    if (mode === 'playing') {
+      activatePower(players[controlled]);
+    }
+  }
+
+  function activatePower(player) {
+    if (mode !== 'playing' || player.cooldown > 0 || player.stun > 0) {
+      return false;
+    }
+    if (player.def.type === 'speed') {
+      player.buffSpeed = 3;
+    } else if (player.def.type === 'shield') {
+      player.shield = 5;
+    } else if (player.def.type === 'shot') {
+      player.buffShot = 5;
+    } else if (player.def.type === 'magnet') {
+      if (ball.owner !== player) {
+        ball.owner = null;
+        ball.pickupDelay = 0.1;
+        const dx = player.x - ball.x;
+        const dz = player.z - ball.z;
+        const length = Math.hypot(dx, dz) || 1;
+        ball.vx = (dx / length) * 12;
+        ball.vz = (dz / length) * 12;
+        ball.vy = 3;
+      }
+    } else if (player.def.type === 'pass') {
+      for (const teammate of players) {
+        if (teammate.team === player.team) {
+          teammate.buffSpeed = 4;
+        }
+      }
+    } else if (player.def.type === 'stun') {
+      for (const opponent of players) {
+        if (opponent.team !== player.team && Math.hypot(opponent.x - player.x, opponent.z - player.z) < 4) {
+          opponent.stun = 1.5;
+        }
+      }
+    }
+    player.cooldown = 8;
+    showToast(`${player.def.name}: ${player.def.power}!`);
+    updateHUD();
+    return true;
+  }
+
+  function updateBall(dt) {
+    if (ball.owner) {
+      const owner = ball.owner;
+      if (owner.stun > 0) {
+        ball.owner = null;
+        ball.pickupDelay = 0.15;
+      } else {
+        ball.x = owner.x + Math.sin(owner.facing) * 0.65;
+        ball.z = owner.z + Math.cos(owner.facing) * 0.65;
+        ball.y = 0.35;
+        ball.vx = owner.vx;
+        ball.vz = owner.vz;
+        ball.lastTouch = owner;
+        return;
+      }
+    }
+    ball.pickupDelay = Math.max(0, ball.pickupDelay - dt);
+    ball.x += ball.vx * dt;
+    ball.z += ball.vz * dt;
+    ball.y += ball.vy * dt;
+    ball.vy -= 9.8 * dt;
+    if (ball.y <= 0.35) {
+      ball.y = 0.35;
+      ball.vy = Math.abs(ball.vy) * 0.55;
+      if (ball.vy < 1) {
+        ball.vy = 0;
+      }
+    }
+    const friction = Math.pow(0.35, dt);
+    ball.vx *= friction;
+    ball.vz *= friction;
+    if (ball.pickupDelay <= 0 && ball.y < 0.8) {
+      let closest = null;
+      let nearest = Infinity;
+      for (const player of players) {
+        if (player.stun > 0) {
           continue;
         }
-        const dx = bullet.x - enemy.x;
-        const dy = bullet.y - enemy.y;
-        if (dx * dx + dy * dy < (bullet.radius + enemy.radius) ** 2) {
-          enemy.health -= bullet.damage;
-          enemy.hitFlash = 0.12;
-          enemy.crit = bullet.crit;
-          burst(bullet.x, bullet.y, bullet.crit ? '#fbbf24' : '#a5f3fc', bullet.crit ? 8 : 4, 0.7);
-          playSound('hit');
-          if (enemy.health <= 0) {
-            killEnemy(enemy);
-          }
-          if (bullet.pierce > 0) {
-            bullet.pierce -= 1;
-          } else {
-            bullet.dead = true;
-          }
-          break;
+        const distance = Math.hypot(player.x - ball.x, player.z - ball.z);
+        if (distance < 0.75 && distance < nearest) {
+          nearest = distance;
+          closest = player;
         }
       }
+      if (closest) {
+        ball.owner = closest;
+        ball.lastTouch = closest;
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.vz = 0;
+      }
     }
-    bullets = bullets.filter((bullet) => !bullet.dead);
-    enemies = enemies.filter((enemy) => !enemy.dead);
   }
 
-  function updateEnemies(dt) {
-    for (const enemy of enemies) {
-      enemy.phase += dt * (enemy.type === 'boss' ? 1.4 : 3);
-      enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
-      enemy.fireTimer -= dt;
-      if (enemy.type === 'boss') {
-        if (enemy.y < 112) {
-          enemy.y += enemy.speed * dt;
-        } else {
-          enemy.x += Math.sin(enemy.phase) * 82 * dt;
-          enemy.y = 112 + Math.sin(enemy.phase * 0.7) * 18;
-        }
-        if (enemy.fireTimer <= 0) {
-          bossShoot(enemy);
-          enemy.fireTimer = Math.max(0.62, 1.45 - game.wave * 0.05);
-        }
-      } else if (enemy.holdY && enemy.y >= enemy.holdY && enemy.holdTimer > 0) {
-        enemy.holdTimer -= dt;
-        enemy.x += enemy.drift * dt;
-        if (enemy.fireTimer <= 0) {
-          enemyShoot(enemy);
-          enemy.fireTimer = Math.max(0.75, 1.8 - game.wave * 0.06);
-        }
-        if (enemy.holdTimer <= 0) {
-          enemy.holdY = 0;
-        }
+  function handleTackles() {
+    const owner = ball.owner;
+    if (!owner) {
+      return;
+    }
+    for (const player of players) {
+      if (player.team === owner.team || player.stun > 0 || player.tackleCooldown > 0) {
+        continue;
+      }
+      if (Math.hypot(player.x - owner.x, player.z - owner.z) >= 0.75) {
+        continue;
+      }
+      player.tackleCooldown = 1;
+      if (owner.shield > 0) {
+        owner.shield = 0;
+        player.stun = 1;
+        showToast('Kalkan darbeyi kırdı!');
       } else {
-        enemy.y += enemy.speed * dt;
-        enemy.x += Math.sin(enemy.phase) * enemy.drift * dt;
-        if (enemy.holdY && enemy.y >= enemy.holdY) {
-          enemy.y = enemy.holdY;
-        }
+        ball.owner = null;
+        ball.pickupDelay = 0.15;
+        owner.stun = 0.35;
+        ball.vx = (Math.random() - 0.5) * 5;
+        ball.vz = (Math.random() - 0.5) * 5;
+        ball.vy = 2;
       }
-      enemy.x = Math.max(enemy.radius, Math.min(width - enemy.radius, enemy.x));
-      const dx = player.x - enemy.x;
-      const dy = player.y - enemy.y;
-      if (dx * dx + dy * dy < (player.radius + enemy.radius) ** 2) {
-        if (enemy.type !== 'boss') {
-          enemy.dead = true;
-          burst(enemy.x, enemy.y, enemy.color, 10);
-        }
-        damagePlayer(1);
-      }
-      if (enemy.type !== 'boss' && enemy.y > height + enemy.radius) {
-        enemy.dead = true;
-        damagePlayer(1);
-      }
-      if (game.mode !== 'playing') {
-        break;
-      }
+      break;
     }
-    enemies = enemies.filter((enemy) => !enemy.dead);
   }
 
-  function updateEnemyBullets(dt) {
-    for (const bullet of enemyBullets) {
-      bullet.x += bullet.vx * dt;
-      bullet.y += bullet.vy * dt;
-      bullet.life -= dt;
-      if (bullet.life <= 0 || bullet.x < -40 || bullet.x > width + 40 || bullet.y < -40 || bullet.y > height + 40) {
-        bullet.dead = true;
-      }
-      const dx = player.x - bullet.x;
-      const dy = player.y - bullet.y;
-      if (!bullet.dead && dx * dx + dy * dy < (player.radius + bullet.radius) ** 2) {
-        bullet.dead = true;
-        damagePlayer(1);
-      }
+  function checkGoalAndBounds() {
+    if (ball.owner) {
+      return;
     }
-    enemyBullets = enemyBullets.filter((bullet) => !bullet.dead);
+    if (ball.z < -HALF_LENGTH && Math.abs(ball.x) < GOAL_WIDTH && ball.y < GOAL_HEIGHT) {
+      score[0] += 1;
+      showToast('GOL! Sen attın');
+      resetKickoff(1);
+      updateHUD();
+      return;
+    }
+    if (ball.z > HALF_LENGTH && Math.abs(ball.x) < GOAL_WIDTH && ball.y < GOAL_HEIGHT) {
+      score[1] += 1;
+      showToast('Rakip gol attı');
+      resetKickoff(0);
+      updateHUD();
+      return;
+    }
+    if (Math.abs(ball.x) > HALF_WIDTH + 1 || Math.abs(ball.z) > HALF_LENGTH + 1) {
+      const nextTeam = ball.lastTouch && ball.lastTouch.team === 0 ? 1 : 0;
+      resetKickoff(nextTeam);
+    }
   }
 
-  function updatePickups(dt) {
-    const stats = getStats();
-    for (const pickup of pickups) {
-      pickup.phase += dt * 4;
-      pickup.x += pickup.vx * dt;
-      pickup.y += pickup.vy * dt;
-      pickup.vx *= Math.pow(0.12, dt);
-      pickup.vy *= Math.pow(0.12, dt);
-      const dx = player.x - pickup.x;
-      const dy = player.y - pickup.y;
-      const distance = Math.hypot(dx, dy) || 1;
-      if (distance < stats.magnet) {
-        pickup.x += (dx / distance) * 300 * dt;
-        pickup.y += (dy / distance) * 300 * dt;
-      }
-      if (distance < player.radius + 12) {
-        pickup.dead = true;
-        if (pickup.type === 'heart') {
-          player.health = Math.min(player.maxHealth, player.health + 1);
-          addFloater(player.x, player.y - 28, '+1 Can', '#86efac');
-        } else {
-          game.score += 5;
-          addFloater(pickup.x, pickup.y, '+5', '#67e8f9');
-        }
-        burst(pickup.x, pickup.y, pickup.type === 'heart' ? '#86efac' : '#67e8f9', 6, 0.6);
-      }
+  function updateHUD() {
+    ui.scoreUser.textContent = String(score[0]);
+    ui.scoreOpp.textContent = String(score[1]);
+    const minutes = Math.floor(timeLeft / 60);
+    const seconds = Math.floor(timeLeft % 60).toString().padStart(2, '0');
+    ui.timerLabel.textContent = `${minutes}:${seconds}`;
+    const player = players[controlled];
+    if (player) {
+      ui.powerButton.textContent = player.cooldown > 0 ? `${Math.ceil(player.cooldown)} sn` : player.def.power;
+      ui.powerButton.disabled = player.cooldown > 0 || player.stun > 0;
+      ui.powerHint.textContent = `${player.def.name}: ${player.def.power}`;
     }
-    pickups = pickups.filter((pickup) => !pickup.dead);
-  }
-
-  function updateParticles(dt) {
-    for (const particle of particles) {
-      particle.x += particle.vx * dt;
-      particle.y += particle.vy * dt;
-      particle.vx *= Math.pow(0.05, dt);
-      particle.vy *= Math.pow(0.05, dt);
-      particle.life -= dt;
-    }
-    particles = particles.filter((particle) => particle.life > 0);
-    for (const floater of floaters) {
-      floater.y -= 34 * dt;
-      floater.life -= dt;
-    }
-    floaters = floaters.filter((floater) => floater.life > 0);
   }
 
   function update(dt) {
-    updateBackground(dt);
-    if (game.mode !== 'playing') {
-      updateParticles(dt);
+    timeLeft -= dt;
+    if (timeLeft <= 0) {
+      timeLeft = 0;
+      endMatch();
       return;
     }
-    game.waveBanner = Math.max(0, game.waveBanner - dt);
-    game.shake = Math.max(0, game.shake - dt * 34);
-    if (game.comboTimer > 0) {
-      game.comboTimer -= dt;
-      if (game.comboTimer <= 0) {
-        game.combo = 1;
+    updatePlayers(dt);
+    handleTackles();
+    updateBall(dt);
+    checkGoalAndBounds();
+    updateHUD();
+  }
+
+  function addItem(items, mesh, x, y, z, sx, sy, sz, color, emissive = 0, ry = 0) {
+    items.push({ mesh, x, y, z, sx, sy, sz, color, emissive, ry });
+  }
+
+  function renderScene() {
+    if (!renderer) {
+      return;
+    }
+    const items = [];
+    addItem(items, 'cube', 0, -0.3, 0, 30, 0.2, 35, [0.03, 0.04, 0.08]);
+    addItem(items, 'cube', 0, -0.1, 0, HALF_WIDTH, 0.1, HALF_LENGTH, [0.06, 0.16, 0.14]);
+    addItem(items, 'cube', 0, 0.02, 0, HALF_WIDTH, 0.02, 0.06, [0.2, 0.8, 0.75], 0.35);
+    addItem(items, 'cube', -HALF_WIDTH, 0.02, 0, 0.06, 0.02, HALF_LENGTH, [0.2, 0.8, 0.75], 0.35);
+    addItem(items, 'cube', HALF_WIDTH, 0.02, 0, 0.06, 0.02, HALF_LENGTH, [0.2, 0.8, 0.75], 0.35);
+    for (let i = 0; i < 20; i += 1) {
+      const angle = (i / 20) * Math.PI * 2;
+      addItem(items, 'cube', Math.cos(angle) * 2, 0.03, Math.sin(angle) * 2, 0.12, 0.02, 0.12, [0.2, 0.8, 0.75], 0.3, -angle);
+    }
+    for (const z of [-HALF_LENGTH, HALF_LENGTH]) {
+      for (const x of [-GOAL_WIDTH, GOAL_WIDTH]) {
+        addItem(items, 'cube', x, 1.25, z, 0.12, 1.25, 0.12, [0.9, 0.95, 1], 0.25);
+      }
+      addItem(items, 'cube', 0, 2.5, z, GOAL_WIDTH, 0.12, 0.12, [0.9, 0.95, 1], 0.25);
+      addItem(items, 'cube', 0, 0.02, z + (z < 0 ? 3 : -3), GOAL_WIDTH, 0.02, 0.06, [0.2, 0.8, 0.75], 0.3);
+    }
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i += 1) {
+        const z = -14 + i * 7;
+        const height = 3 + ((i * 7 + (side > 0 ? 3 : 0)) % 5);
+        addItem(items, 'cube', side * 16, height / 2, z, 3, height / 2, 3, [0.08, 0.06, 0.16]);
+        addItem(items, 'cube', side * 13.05, height * 0.65, z, 0.08, 0.35, 1.2, [0.2, 0.8, 1], 0.65);
       }
     }
-    updatePlayer(dt);
-    updateSpawning(dt);
-    updateBullets(dt);
-    updateEnemies(dt);
-    updateEnemyBullets(dt);
-    updatePickups(dt);
-    updateParticles(dt);
-    updateHUD();
-    if (game.mode === 'playing' && game.spawnLeft === 0 && enemies.length === 0) {
-      completeWave();
+    for (const player of players) {
+      addItem(items, 'cylinder', player.x, 0.025, player.z, 0.55, 0.015, 0.55, [0, 0, 0]);
+      addItem(items, 'cylinder', player.x, 0.75, player.z, 0.34, 0.75, 0.34, player.color);
+      addItem(items, 'sphere', player.x, 1.65, player.z, 0.25, 0.25, 0.25, [0.85, 0.65, 0.5]);
+      if (player.team === 0 && player.index === controlled) {
+        addItem(items, 'cylinder', player.x, 0.04, player.z, 0.65, 0.02, 0.65, [0.2, 1, 1], 0.8);
+      }
+      if (player.shield > 0) {
+        addItem(items, 'cylinder', player.x, 0.05, player.z, 0.82, 0.02, 0.82, [0.4, 0.8, 1], 0.6);
+      }
+      if (player.buffSpeed > 0) {
+        addItem(items, 'cylinder', player.x, 0.04, player.z, 0.72, 0.02, 0.72, player.color, 0.5);
+      }
     }
-  }
-
-  function drawBackground() {
-    const gradient = ctx.createLinearGradient(0, 0, 0, height);
-    gradient.addColorStop(0, '#101a38');
-    gradient.addColorStop(0.55, '#070b18');
-    gradient.addColorStop(1, '#040713');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
-    for (const nebula of nebulae) {
-      const x = nebula.x + Math.sin(game.time * 0.08 + nebula.phase) * 28;
-      const y = nebula.y + Math.cos(game.time * 0.06 + nebula.phase) * 20;
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, nebula.radius);
-      glow.addColorStop(0, `rgba(${nebula.color}, 0.12)`);
-      glow.addColorStop(1, `rgba(${nebula.color}, 0)`);
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - nebula.radius, y - nebula.radius, nebula.radius * 2, nebula.radius * 2);
-    }
-    for (const star of stars) {
-      ctx.globalAlpha = star.alpha;
-      ctx.fillStyle = '#dbeafe';
-      ctx.fillRect(star.x, star.y, star.size, star.size * 2.2);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  function drawShip(x, y, radius, color, enemy = false, rotation = 0) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rotation);
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    if (enemy) {
-      ctx.moveTo(0, radius * 1.2);
-      ctx.lineTo(-radius, -radius * 0.8);
-      ctx.lineTo(0, -radius * 0.35);
-      ctx.lineTo(radius, -radius * 0.8);
-    } else {
-      ctx.moveTo(0, -radius * 1.35);
-      ctx.lineTo(radius, radius);
-      ctx.lineTo(0, radius * 0.55);
-      ctx.lineTo(-radius, radius);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
-    ctx.beginPath();
-    ctx.arc(0, enemy ? radius * 0.15 : -radius * 0.25, radius * 0.22, 0, TAU);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawPlayer() {
-    if (!player || game.mode === 'gameover') {
-      return;
-    }
-    if (player.invulnerable > 0 && Math.floor(game.time * 18) % 2 === 0) {
-      return;
-    }
-    const flicker = 8 + Math.sin(game.time * 28) * 5;
-    const flame = ctx.createLinearGradient(0, player.y + 8, 0, player.y + 48 + flicker);
-    flame.addColorStop(0, 'rgba(165, 243, 252, 0.95)');
-    flame.addColorStop(1, 'rgba(129, 140, 248, 0)');
-    ctx.fillStyle = flame;
-    ctx.beginPath();
-    ctx.moveTo(player.x - 7, player.y + 10);
-    ctx.lineTo(player.x, player.y + 42 + flicker);
-    ctx.lineTo(player.x + 7, player.y + 10);
-    ctx.closePath();
-    ctx.fill();
-    drawShip(player.x, player.y, player.radius, '#67e8f9');
-    if (upgradeLevels.shield > 0) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(103, 232, 249, ${0.25 + upgradeLevels.shield * 0.1})`;
-      ctx.lineWidth = 2;
-      ctx.shadowColor = '#67e8f9';
-      ctx.shadowBlur = 14;
-      ctx.beginPath();
-      ctx.arc(player.x, player.y, player.radius + 10 + Math.sin(game.time * 4) * 2, 0, TAU);
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  function drawEnemy(enemy) {
-    const rotation = enemy.type === 'boss' ? game.time * 0.35 : Math.sin(enemy.phase) * 0.18;
-    drawShip(enemy.x, enemy.y, enemy.radius, enemy.color, true, rotation);
-    if (enemy.hitFlash > 0) {
-      ctx.save();
-      ctx.globalAlpha = enemy.hitFlash * 6;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(enemy.x, enemy.y, enemy.radius * 0.8, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-    if (enemy.type === 'boss') {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(251, 113, 133, 0.5)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(enemy.x, enemy.y, enemy.radius + 12 + Math.sin(game.time * 3) * 3, 0, TAU);
-      ctx.stroke();
-      ctx.restore();
-    }
-    if (enemy.type === 'boss' || enemy.maxHealth > 2) {
-      const barWidth = enemy.radius * 2;
-      const ratio = Math.max(0, enemy.health / enemy.maxHealth);
-      ctx.fillStyle = 'rgba(7, 11, 24, 0.8)';
-      ctx.fillRect(enemy.x - barWidth / 2, enemy.y - enemy.radius - 13, barWidth, 5);
-      ctx.fillStyle = enemy.color;
-      ctx.fillRect(enemy.x - barWidth / 2, enemy.y - enemy.radius - 13, barWidth * ratio, 5);
-    }
-  }
-
-  function drawEntities() {
-    for (const pickup of pickups) {
-      ctx.save();
-      ctx.translate(pickup.x, pickup.y);
-      ctx.rotate(pickup.phase);
-      ctx.shadowColor = pickup.type === 'heart' ? '#86efac' : '#67e8f9';
-      ctx.shadowBlur = 16;
-      ctx.fillStyle = pickup.type === 'heart' ? '#86efac' : '#67e8f9';
-      ctx.beginPath();
-      ctx.moveTo(0, -7);
-      ctx.lineTo(7, 0);
-      ctx.lineTo(0, 7);
-      ctx.lineTo(-7, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-    for (const bullet of enemyBullets) {
-      ctx.save();
-      ctx.shadowColor = '#fb7185';
-      ctx.shadowBlur = 14;
-      ctx.fillStyle = '#fda4af';
-      ctx.beginPath();
-      ctx.arc(bullet.x, bullet.y, bullet.radius, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-    for (const bullet of bullets) {
-      ctx.save();
-      ctx.strokeStyle = bullet.crit ? '#fbbf24' : '#a5f3fc';
-      ctx.lineWidth = bullet.radius;
-      ctx.lineCap = 'round';
-      ctx.shadowColor = ctx.strokeStyle;
-      ctx.shadowBlur = 16;
-      ctx.beginPath();
-      ctx.moveTo(bullet.x, bullet.y);
-      ctx.lineTo(bullet.x - bullet.vx * 0.025, bullet.y - bullet.vy * 0.025);
-      ctx.stroke();
-      ctx.restore();
-    }
-    for (const enemy of enemies) {
-      drawEnemy(enemy);
-    }
-    drawPlayer();
-    for (const particle of particles) {
-      ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
-      ctx.fillStyle = particle.color;
-      ctx.beginPath();
-      ctx.arc(particle.x, particle.y, particle.size, 0, TAU);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    ctx.textAlign = 'center';
-    ctx.font = '800 14px Inter, system-ui, sans-serif';
-    for (const floater of floaters) {
-      ctx.globalAlpha = Math.max(0, floater.life / floater.maxLife);
-      ctx.fillStyle = floater.color;
-      ctx.fillText(floater.text, floater.x, floater.y);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  function drawWaveBanner() {
-    if (game.waveBanner <= 0 || game.mode !== 'playing') {
-      return;
-    }
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, game.waveBanner);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#f4f7ff';
-    ctx.shadowColor = '#22d3ee';
-    ctx.shadowBlur = 24;
-    ctx.font = '900 30px Inter, system-ui, sans-serif';
-    ctx.fillText(game.wave % 5 === 0 ? 'BOSS DALGASI' : `DALGA ${game.wave}`, width / 2, height * 0.28);
-    ctx.restore();
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, width, height);
-    drawBackground();
-    ctx.save();
-    if (game.shake > 0) {
-      ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
-    }
-    drawEntities();
-    ctx.restore();
-    drawWaveBanner();
+    addItem(items, 'cylinder', ball.x, 0.03, ball.z, 0.35, 0.015, 0.35, [0, 0, 0]);
+    addItem(items, 'sphere', ball.x, ball.y, ball.z, 0.35, 0.35, 0.35, [1, 1, 1], 0.25);
+    renderer.render({
+      eye: [ball.x * 0.12, 20, 23 + ball.z * 0.08],
+      center: [ball.x * 0.08, 0, ball.z * 0.12],
+      items
+    });
   }
 
   function frame(time) {
     const dt = Math.min((time - lastTime) / 1000 || 0, 0.033);
     lastTime = time;
-    update(dt);
-    draw();
+    if (mode === 'playing') {
+      update(dt);
+    }
+    updateToast(dt);
+    renderScene();
     requestAnimationFrame(frame);
   }
 
-  function setPointer(event) {
-    const rect = canvas.getBoundingClientRect();
-    pointer.x = event.clientX - rect.left;
-    pointer.y = event.clientY - rect.top;
-    if (player) {
-      player.tx = pointer.x;
-      player.ty = pointer.y;
+  function updateJoystick(event) {
+    const rect = ui.joystick.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    let dx = (event.clientX - centerX) / (rect.width * 0.32);
+    let dy = (event.clientY - centerY) / (rect.height * 0.32);
+    const length = Math.hypot(dx, dy);
+    if (length > 1) {
+      dx /= length;
+      dy /= length;
     }
+    input.x = dx;
+    input.y = dy;
+    ui.knob.style.transform = `translate(-50%, -50%) translate(${dx * 30}px, ${dy * 30}px)`;
   }
 
-  canvas.addEventListener('pointerdown', (event) => {
-    ensureAudio();
-    pointer.active = true;
-    canvas.setPointerCapture(event.pointerId);
-    setPointer(event);
+  function resetJoystick() {
+    joystickPointer = null;
+    input.x = 0;
+    input.y = 0;
+    ui.knob.style.transform = 'translate(-50%, -50%)';
+  }
+
+  ui.joystick.addEventListener('pointerdown', (event) => {
+    joystickPointer = event.pointerId;
+    ui.joystick.setPointerCapture(event.pointerId);
+    updateJoystick(event);
     event.preventDefault();
   });
-  canvas.addEventListener('pointermove', (event) => {
-    if (pointer.active || event.pointerType === 'mouse') {
-      setPointer(event);
+  ui.joystick.addEventListener('pointermove', (event) => {
+    if (event.pointerId === joystickPointer) {
+      updateJoystick(event);
     }
   });
-  canvas.addEventListener('pointerup', () => {
-    pointer.active = false;
-  });
-  canvas.addEventListener('pointercancel', () => {
-    pointer.active = false;
-  });
+  ui.joystick.addEventListener('pointerup', resetJoystick);
+  ui.joystick.addEventListener('pointercancel', resetJoystick);
 
   window.addEventListener('keydown', (event) => {
     keys.add(event.code);
@@ -1022,37 +756,42 @@
     }
     if (event.code === 'Escape' || event.code === 'KeyP') {
       togglePause();
+    } else if (event.code === 'KeyE') {
+      userPower();
+    } else if (event.code === 'KeyF') {
+      userShoot();
+    } else if (event.code === 'KeyQ') {
+      userPass();
+    } else if (event.code === 'Tab') {
+      event.preventDefault();
+      switchPlayer();
     }
   });
   window.addEventListener('keyup', (event) => {
     keys.delete(event.code);
   });
+  window.addEventListener('resize', () => {
+    if (renderer) {
+      renderer.resize();
+    }
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && game.mode === 'playing') {
+    if (document.hidden && mode === 'playing') {
       togglePause();
     }
   });
-  window.addEventListener('resize', resize);
 
-  document.getElementById('startButton').addEventListener('click', startGame);
-  document.getElementById('restartButton').addEventListener('click', startGame);
-  document.getElementById('pauseRestartButton').addEventListener('click', startGame);
+  document.getElementById('startMatchButton').addEventListener('click', startMatch);
+  document.getElementById('rematchButton').addEventListener('click', startMatch);
+  document.getElementById('squadButton').addEventListener('click', quitToSquad);
+  document.getElementById('quitButton').addEventListener('click', quitToSquad);
   document.getElementById('resumeButton').addEventListener('click', togglePause);
   document.getElementById('pauseButton').addEventListener('click', togglePause);
-  ui.soundButton.addEventListener('click', () => {
-    soundOn = !soundOn;
-    updateSoundButton();
-    saveGame();
-    if (soundOn) {
-      ensureAudio();
-      playSound('upgrade');
-    }
-  });
+  ui.shootButton.addEventListener('click', userShoot);
+  ui.passButton.addEventListener('click', userPass);
+  ui.powerButton.addEventListener('click', userPower);
+  ui.switchButton.addEventListener('click', switchPlayer);
 
-  resetUpgrades();
-  resize();
-  ui.startBest.textContent = String(game.best);
-  updateSoundButton();
-  updateHUD();
+  renderRoster();
   requestAnimationFrame(frame);
 })();

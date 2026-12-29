@@ -1,11 +1,11 @@
 {
-  "name": "Neon Nova",
-  "short_name": "Neon Nova",
+  "name": "Sokak 3D",
+  "short_name": "Sokak 3D",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#070b18",
   "theme_color": "#070b18",
-  "orientation": "portrait",
+  "orientation": "any",
   "icons": [
     {
       "src": "icon.svg",
